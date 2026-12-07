@@ -1,0 +1,12 @@
+{
+  "name": "apiario-app",
+  "version": "0.1.0",
+  "private": true,
+  "description": "MVP de gestão de apiário com registro por voz (SEBRAE/SENAR).",
+  "scripts": {
+    "test": "node --test tests/parser.test.js tests/finance.test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
