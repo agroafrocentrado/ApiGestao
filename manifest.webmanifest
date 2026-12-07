@@ -1,0 +1,20 @@
+{
+  "name": "Apiário — Gestão simples",
+  "short_name": "Apiário",
+  "description": "Gestão de apiário com registro por voz.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#ffffff",
+  "theme_color": "#0a5c2e",
+  "lang": "pt-BR",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
