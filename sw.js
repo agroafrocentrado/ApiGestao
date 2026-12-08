@@ -1,6 +1,6 @@
 // Service worker: cache offline do app.
 // IMPORTANTE: ao publicar uma atualização, incremente CACHE (ex.: 'apiario-v2').
-const CACHE = 'apiario-v1';
+const CACHE = 'apiario-v2';
 
 const ARQUIVOS = [
   './',
