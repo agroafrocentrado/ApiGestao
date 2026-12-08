@@ -5,10 +5,10 @@
   const $app = document.getElementById('app');
   let db = Store.carregar();
   let tela = 'inicio';
-  let rascunho = null;   // registro interpretado, aguardando confirmação
-  let aviso = '';        // mensagem curta mostrada na tela
+  let telaAnterior = 'inicio';
+  let rascunho = null;
+  let aviso = '';
 
-  // ---------- utilidades ----------
   const salvar = () => Store.salvar(db);
   const brl = (v) => (v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
   const kg = (v) => (v || 0).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' kg';
@@ -23,8 +23,28 @@
     return Number.isFinite(n) && n > 0 ? n : padrao;
   };
 
-  // ---------- voz ----------
-  function falar(texto) {
+  function navegar(nomeTela) {
+    if (nomeTela === tela) return;
+    telaAnterior = tela;
+    tela = nomeTela;
+    if (tela !== 'registrar') rascunho = null;
+    render();
+  }
+
+  function voltar() {
+    navegar(telaAnterior === tela ? 'inicio' : telaAnterior);
+  }
+
+  function controlesNavegacao() {
+    if (tela === 'inicio') return '';
+    return `
+      <nav class="navegacao" aria-label="Navegação do app">
+        <button type="button" class="navegacao-voltar" data-acao="voltar" aria-label="Voltar">⬅️ <span>Voltar</span></button>
+        <button type="button" class="navegacao-inicio" data-go="inicio" aria-label="Ir para início">🏠 <span>Início</span></button>
+      </nav>`;
+  }
+
+  function fala(texto) {
     if (!('speechSynthesis' in window)) return;
     speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(texto);
@@ -61,14 +81,13 @@
     render();
   };
 
-  // ---------- regras de tela ----------
   function processar(texto, origem) {
     rascunho = Parser.parse(texto, { potesKg: db.config.potesKg });
     rascunho.origem = origem;
-    const fala = rascunho.faltando.length
+    const mensagem = rascunho.faltando.length
       ? `Não consegui entender ${rascunho.faltando.join(' e ')}. ${rascunho.resumo}.`
       : `Entendi: ${rascunho.resumo}. Diga sim para salvar, ou corrija.`;
-    falar(fala);
+    fala(mensagem);
     render();
   }
 
@@ -80,17 +99,9 @@
     }
     const p = rascunho;
     const reg = {
-      id: Store.novoId(),
-      tipo: p.tipo,
-      subtipo: p.subtipo,
-      colmeia: p.colmeia,
-      kg: p.kg,
-      valor: p.valor,
-      categoria: p.categoria,
-      data: p.data,
-      texto: p.texto,
-      origem: p.origem,
-      criadoEm: new Date().toISOString()
+      id: Store.novoId(), tipo: p.tipo, subtipo: p.subtipo,
+      colmeia: p.colmeia, kg: p.kg, valor: p.valor, categoria: p.categoria,
+      data: p.data, texto: p.texto, origem: p.origem, criadoEm: new Date().toISOString()
     };
     db.registros.push(reg);
 
@@ -100,16 +111,14 @@
         c = { id: Store.novoId(), numero: reg.colmeia, ultimaTrocaRainha: null };
         db.colmeias.push(c);
       }
-      if (reg.tipo === 'manejo' && reg.subtipo === 'troca_rainha') {
-        c.ultimaTrocaRainha = reg.data;
-      }
+      if (reg.tipo === 'manejo' && reg.subtipo === 'troca_rainha') c.ultimaTrocaRainha = reg.data;
     }
 
     salvar();
     rascunho = null;
-    tela = 'inicio';
+    navegar('inicio');
     aviso = 'Anotado com sucesso.';
-    falar('Anotado!' + (p.tipo === 'manejo' && p.subtipo === 'troca_rainha' ? ' Vou te lembrar de trocar a rainha daqui a um ano.' : ''));
+    fala('Anotado!' + (p.tipo === 'manejo' && p.subtipo === 'troca_rainha' ? ' Vou te lembrar de trocar a rainha daqui a um ano.' : ''));
     render();
   }
 
@@ -119,20 +128,11 @@
     const receita = somaTipo(regs, (r) => r.tipo === 'venda');
     const coe = somaTipo(regs, (r) => r.tipo === 'despesa' || r.tipo === 'manejo');
     const maoObra = somaTipo(regs, (r) => r.tipo === 'despesa' && r.categoria === 'Mão de obra');
-    const investimento = db.registros
-      .filter((r) => r.tipo === 'investimento')
-      .reduce((s, r) => s + (r.valor || 0), 0);
+    const investimento = db.registros.filter((r) => r.tipo === 'investimento').reduce((s, r) => s + (r.valor || 0), 0);
     const kgVendido = regs.filter((r) => r.tipo === 'venda').reduce((s, r) => s + (r.kg || 0), 0);
-
     const c = Finance.calcular({
-      coe,
-      receita,
-      investimento,
-      maoObra,
-      colmeias: db.colmeias.length || 1,
-      precoKg: db.config.precoKg,
-      vidaUtil: db.config.vidaUtil,
-      rerMensal: db.config.rerMensal
+      coe, receita, investimento, maoObra, colmeias: db.colmeias.length || 1,
+      precoKg: db.config.precoKg, vidaUtil: db.config.vidaUtil, rerMensal: db.config.rerMensal
     });
     return { ...c, kgVendido, regsCount: regs.length };
   }
@@ -150,34 +150,27 @@
     ];
   }
 
-  // ---------- telas ----------
   function telaInicio() {
     const lembretes = db.colmeias.filter(rainhaVencida).length;
     return `
       <h1>Olá! O que você quer fazer?</h1>
-      <button class="grande principal" data-go="registrar">
-        <span class="ico" aria-hidden="true">🎤</span> Registrar
-      </button>
-      <button class="grande" data-go="apiario">
-        <span class="ico" aria-hidden="true">🐝</span>
-        <span>Meu Apiário${lembretes ? ` <small>(${lembretes} rainha(s) para trocar)</small>` : ''}</span>
-      </button>
-      <button class="grande" data-go="dinheiro">
-        <span class="ico" aria-hidden="true">💰</span> Meu Dinheiro
-      </button>
+      <button class="grande principal" data-go="registrar"><span class="ico" aria-hidden="true">🎤</span> Registrar</button>
+      <button class="grande" data-go="apiario"><span class="ico" aria-hidden="true">🐝</span><span>Meu Apiário${lembretes ? ` <small>(${lembretes} rainha(s) para trocar)</small>` : ''}</span></button>
+      <button class="grande" data-go="dinheiro"><span class="ico" aria-hidden="true">💰</span> Meu Dinheiro</button>
       <button class="link" data-go="ajustes">⚙️ Ajustes</button>`;
   }
 
   function telaRegistrar() {
     if (rascunho) return cardConfirmacao();
     return `
+      ${controlesNavegacao()}
       <h1>Registrar</h1>
       <button class="mic" data-acao="falar" aria-label="Tocar para falar">🎤</button>
       <p class="dica">Toque no microfone e fale. Exemplo: "Hoje colhi 20 quilos de mel".</p>
       <form data-form="texto" class="campo">
         <label for="txt">Ou digite aqui:</label>
         <input id="txt" name="txt" autocomplete="off" placeholder="Ex.: gastei 50 reais com cera">
-        <button class="grande" type="submit">Enviar</button>
+        <button class="grande principal" type="submit">✅ Enviar</button>
       </form>`;
   }
 
@@ -185,51 +178,46 @@
     const p = rascunho;
     const falta = p.faltando.length;
     return `
+      ${controlesNavegacao()}
       <h1>Confirme</h1>
       <div class="card">
         <p class="resumo">${esc(p.resumo)}</p>
-        ${falta
-          ? `<p class="alerta">Falta informar: ${esc(p.faltando.join(' e '))}. Corrija abaixo.</p>`
-          : '<p>Está certo?</p>'}
+        ${falta ? `<p class="alerta">Falta informar: ${esc(p.faltando.join(' e '))}. Corrija abaixo.</p>` : '<p>Está certo?</p>'}
       </div>
-      ${falta ? '' : `<button class="grande principal" data-acao="salvar">✅ Sim, salvar</button>`}
+      ${falta ? '' : '<button class="grande principal" data-acao="salvar">✅ Sim, salvar</button>'}
       <button class="grande" data-acao="ouvirResposta">🎤 Responder com voz</button>
       <form data-form="corrigir" class="campo">
         <label for="corr">Corrigir ou completar:</label>
         <input id="corr" name="corr" value="${esc(p.texto)}" autocomplete="off">
         <button class="grande" type="submit">Atualizar</button>
       </form>
-      <button class="link" data-acao="cancelar">Cancelar</button>`;
+      <button class="link" data-acao="cancelar">❌ Cancelar</button>`;
   }
 
   function telaApiario() {
     const lista = [...db.colmeias].sort((a, b) => a.numero - b.numero);
     const itens = lista.length
-      ? lista.map((c) => `
-          <li class="item">
-            <span>${rainhaVencida(c) ? '🟡 Atenção:' : '🟢 Ok:'} Colmeia ${c.numero}</span>
-            <small>${c.ultimaTrocaRainha ? 'Rainha trocada em ' + fmtData(c.ultimaTrocaRainha) : 'Rainha: sem registro'}</small>
-          </li>`).join('')
+      ? lista.map((c) => `<li class="item"><span>${rainhaVencida(c) ? '🟡 Atenção:' : '🟢 Ok:'} Colmeia ${c.numero}</span><small>${c.ultimaTrocaRainha ? 'Rainha trocada em ' + fmtData(c.ultimaTrocaRainha) : 'Rainha: sem registro'}</small></li>`).join('')
       : '<li>Nenhuma colmeia ainda. Adicione abaixo.</li>';
     return `
+      ${controlesNavegacao()}
       <h1>Meu Apiário</h1>
       <p>Total: <strong>${lista.length}</strong> colmeia(s)</p>
       <ul class="lista">${itens}</ul>
       <form data-form="colmeia" class="campo">
         <label for="num">Número da nova colmeia:</label>
         <input id="num" name="num" type="number" min="1" inputmode="numeric" required>
-        <button class="grande principal" type="submit">Adicionar colmeia</button>
+        <button class="grande principal" type="submit">➕ Adicionar colmeia</button>
       </form>`;
   }
 
   function telaDinheiro() {
     const k = calculosAno();
-    if (k.regsCount === 0) {
-      return `
-        <h1>Meu Dinheiro</h1>
-        <p>Ainda não há registros neste ano. Comece registrando uma colheita ou venda.</p>
-        <button class="grande principal" data-go="registrar">🎤 Registrar agora</button>`;
-    }
+    if (k.regsCount === 0) return `
+      ${controlesNavegacao()}
+      <h1>Meu Dinheiro</h1>
+      <p>Ainda não há registros neste ano. Comece registrando uma colheita ou venda.</p>
+      <button class="grande principal" data-go="registrar">🎤 Registrar agora</button>`;
     const prog = k.peCotKg ? Math.min(1, k.kgVendido / k.peCotKg) : 0;
     const cheios = Math.round(prog * 20);
     const barra = '🍯'.repeat(cheios) + '⬜'.repeat(20 - cheios);
@@ -239,12 +227,10 @@
         ? ['amarelo', 'Cobriu o dia a dia, mas ainda não cobriu tudo.']
         : ['vermelho', 'Faltou dinheiro até para o dia a dia.'];
     return `
+      ${controlesNavegacao()}
       <h1>Meu Dinheiro</h1>
       <div class="semaforo ${cor}" role="status">${frase}</div>
-      <div class="card">
-        <p class="potes" aria-label="${Math.round(prog * 100)} por cento do necessário já vendido">${barra}</p>
-        <ul class="lista">${textoDinheiro(k).map((l) => `<li>${esc(l)}</li>`).join('')}</ul>
-      </div>
+      <div class="card"><p class="potes" aria-label="${Math.round(prog * 100)} por cento do necessário já vendido">${barra}</p><ul class="lista">${textoDinheiro(k).map((l) => `<li>${esc(l)}</li>`).join('')}</ul></div>
       <button class="grande principal" data-acao="ouvirDinheiro">🔊 Ouvir resumo</button>
       <p><small>Números de ${new Date().getFullYear()}. Preço e tamanho do pote podem ser ajustados em Ajustes.</small></p>`;
   }
@@ -252,6 +238,7 @@
   function telaAjustes() {
     const c = db.config;
     return `
+      ${controlesNavegacao()}
       <h1>Ajustes</h1>
       <form data-form="ajustes" class="campo">
         <label for="precoKg">Preço médio de venda do mel (R$ por kg)</label>
@@ -263,23 +250,16 @@
         <label for="rerMensal">Seu pró-labore mensal (R$)</label>
         <input id="rerMensal" name="rerMensal" type="number" min="0" value="${c.rerMensal}">
         <label><input type="checkbox" name="altoContraste" ${c.altoContraste ? 'checked' : ''}> Alto contraste</label>
-        <button class="grande principal" type="submit">Salvar ajustes</button>
+        <button class="grande principal" type="submit">💾 Salvar ajustes</button>
       </form>
       <button class="grande" data-acao="exportar">📤 Exportar backup (arquivo)</button>
       <button class="grande" data-acao="apagar">🗑️ Apagar todos os dados</button>`;
   }
 
-  const TELAS = {
-    inicio: telaInicio,
-    registrar: telaRegistrar,
-    apiario: telaApiario,
-    dinheiro: telaDinheiro,
-    ajustes: telaAjustes
-  };
+  const TELAS = { inicio: telaInicio, registrar: telaRegistrar, apiario: telaApiario, dinheiro: telaDinheiro, ajustes: telaAjustes };
 
   function render() {
-    $app.innerHTML = (TELAS[tela] || telaInicio)() +
-      (aviso ? `<p class="aviso" role="status">${esc(aviso)}</p>` : '');
+    $app.innerHTML = (TELAS[tela] || telaInicio)() + (aviso ? `<p class="aviso" role="status">${esc(aviso)}</p>` : '');
     aviso = '';
     const titulo = $app.querySelector('h1');
     if (titulo) {
@@ -288,13 +268,10 @@
     }
   }
 
-  // ---------- eventos ----------
   function onClick(e) {
     const go = e.target.closest('[data-go]');
     if (go) {
-      tela = go.dataset.go;
-      if (tela !== 'registrar') rascunho = null;
-      render();
+      navegar(go.dataset.go);
       return;
     }
 
@@ -302,45 +279,22 @@
     if (!btn) return;
 
     switch (btn.dataset.acao) {
+      case 'voltar': voltar(); break;
       case 'falar':
-        ouvir(
-          (texto) => processar(texto, 'voz'),
-          erroVoz,
-          () => { aviso = 'Ouvindo... fale agora.'; render(); }
-        );
+        ouvir((texto) => processar(texto, 'voz'), erroVoz, () => { aviso = 'Ouvindo... fale agora.'; render(); });
         break;
-
       case 'ouvirResposta':
         if (!rascunho) return;
-        ouvir(
-          (fala) => {
-            const n = norm(fala);
-            if (/\b(sim|salvar|isso|certo|ok)\b/.test(n)) return salvarRascunho();
-            if (/\b(nao|cancelar|corrigir)\b/.test(n)) {
-              aviso = 'Tudo bem. Corrija no campo abaixo.';
-              return render();
-            }
-            processar(`${rascunho.texto} ${fala}`, rascunho.origem);
-          },
-          erroVoz,
-          () => { aviso = 'Ouvindo sua resposta...'; render(); }
-        );
+        ouvir((falaTexto) => {
+          const n = norm(falaTexto);
+          if (/\b(sim|salvar|isso|certo|ok)\b/.test(n)) return salvarRascunho();
+          if (/\b(nao|cancelar|corrigir)\b/.test(n)) { aviso = 'Tudo bem. Corrija no campo abaixo.'; return render(); }
+          processar(`${rascunho.texto} ${falaTexto}`, rascunho.origem);
+        }, erroVoz, () => { aviso = 'Ouvindo sua resposta...'; render(); });
         break;
-
-      case 'salvar':
-        salvarRascunho();
-        break;
-
-      case 'cancelar':
-        rascunho = null;
-        aviso = 'Cancelado.';
-        render();
-        break;
-
-      case 'ouvirDinheiro':
-        falar(textoDinheiro(calculosAno()).join(' '));
-        break;
-
+      case 'salvar': salvarRascunho(); break;
+      case 'cancelar': rascunho = null; navegar('inicio'); aviso = 'Cancelado.'; render(); break;
+      case 'ouvirDinheiro': fala(textoDinheiro(calculosAno()).join(' ')); break;
       case 'exportar': {
         const blob = new Blob([JSON.stringify(db, null, 2)], { type: 'application/json' });
         const a = document.createElement('a');
@@ -350,13 +304,9 @@
         URL.revokeObjectURL(a.href);
         break;
       }
-
       case 'apagar':
         if (confirm('Tem certeza? Isso apaga todos os registros e colmeias deste aparelho.')) {
-          db = Store.vazio();
-          salvar();
-          aviso = 'Dados apagados.';
-          render();
+          db = Store.vazio(); salvar(); aviso = 'Dados apagados.'; navegar('inicio'); render();
         }
         break;
     }
@@ -366,47 +316,27 @@
     e.preventDefault();
     const f = e.target;
     switch (f.dataset.form) {
-      case 'texto': {
-        const v = f.txt.value.trim();
-        if (v) processar(v, 'texto');
-        break;
-      }
-      case 'corrigir': {
-        const v = f.corr.value.trim();
-        if (v) processar(v, rascunho ? rascunho.origem : 'texto');
-        break;
-      }
+      case 'texto': { const v = f.txt.value.trim(); if (v) processar(v, 'texto'); break; }
+      case 'corrigir': { const v = f.corr.value.trim(); if (v) processar(v, rascunho ? rascunho.origem : 'texto'); break; }
       case 'colmeia': {
         const n = parseInt(f.num.value, 10);
         if (!(n > 0)) break;
-        if (db.colmeias.some((c) => c.numero === n)) {
-          aviso = 'Essa colmeia já existe.';
-        } else {
-          db.colmeias.push({ id: Store.novoId(), numero: n, ultimaTrocaRainha: null });
-          salvar();
-          aviso = `Colmeia ${n} adicionada.`;
-        }
+        if (db.colmeias.some((c) => c.numero === n)) aviso = 'Essa colmeia já existe.';
+        else { db.colmeias.push({ id: Store.novoId(), numero: n, ultimaTrocaRainha: null }); salvar(); aviso = `Colmeia ${n} adicionada.`; }
         render();
         break;
       }
       case 'ajustes': {
         db.config = {
-          precoKg: numPositivo(f.precoKg.value, 4.25),
-          potesKg: numPositivo(f.potesKg.value, 0.5),
-          vidaUtil: numPositivo(f.vidaUtil.value, 5),
-          rerMensal: numPositivo(f.rerMensal.value, 25),
-          altoContraste: f.altoContraste.checked
+          precoKg: numPositivo(f.precoKg.value, 4.25), potesKg: numPositivo(f.potesKg.value, 0.5),
+          vidaUtil: numPositivo(f.vidaUtil.value, 5), rerMensal: numPositivo(f.rerMensal.value, 25), altoContraste: f.altoContraste.checked
         };
-        salvar();
-        document.body.classList.toggle('alto-contraste', db.config.altoContraste);
-        aviso = 'Ajustes salvos.';
-        render();
+        salvar(); document.body.classList.toggle('alto-contraste', db.config.altoContraste); aviso = 'Ajustes salvos.'; render();
         break;
       }
     }
   }
 
-  // ---------- início ----------
   document.body.classList.toggle('alto-contraste', !!db.config.altoContraste);
   document.addEventListener('click', onClick);
   document.addEventListener('submit', onSubmit);
